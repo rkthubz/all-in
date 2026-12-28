@@ -39,7 +39,6 @@ button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.g
 button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .pc{display:inline-block;min-width:32px;text-align:center;background:#f4f4f5;color:#18181b;border-radius:6px;padding:3px 4px;font-weight:700;font-size:14px}.pc.red{color:#dc2626}.cards{display:flex;gap:4px;margin-top:6px}
-svg.trend{display:block;width:100%;height:auto;margin-top:8px}summary{color:var(--mute);font-size:13px;padding:6px 0}
 .card>.row+.mute,.card>.row+.down{margin-top:8px}
 #err{color:var(--down)}
 </style>
@@ -48,7 +47,7 @@ svg.trend{display:block;width:100%;height:auto;margin-top:8px}summary{color:var(
 <main id="app"><p class="mute">Loading…</p></main>
 <script>
 const app=document.getElementById('app'),LS='pokerNight.v1';
-let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',period='',settings=false,step='buy',timer=null;
+let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',settings=false,step='buy',timer=null;
 
 function el(tag,props={},...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(text,fn,cls='')=>el('button',{type:'button',textContent:text,className:cls,onclick:fn});
@@ -128,6 +127,7 @@ function home(){
       el('span',{className:'grow'},el('b',{textContent:title(g)}),el('span',{className:'mute',textContent:`${g.players.length} players · ${money(potOf(g))} · ${finished(g)?'Finished':'In progress'}`})),
       el('span',{className:'mute',textContent:'›',ariaHidden:'true'})));
   }
+  backup();
 }
 
 function buyStep(g){
@@ -319,52 +319,6 @@ function backup(){
   app.append(el('h2',{textContent:'Backup'}),box);
 }
 
-const monthKey=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}`};
-const shortDay=d=>new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-// Running total after each game, starting from zero. Tap a dot to read it.
-function trend(s){
-  const NS='http://www.w3.org/2000/svg',svg=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e};
-  const vals=[0,...s.history.map(h=>h.total)],lo=Math.min(...vals),span=Math.max(...vals)-lo||1;
-  const X=i=>8+i*284/(vals.length-1),Y=v=>8+(1-(v-lo)/span)*54;
-  const chart=svg('svg',{viewBox:'0 0 300 70',class:'trend',role:'img','aria-label':`${s.name}: running total ${signed(s.net)}`});
-  const read=el('div',{className:'mute',textContent:'Running total · tap a dot for details'});
-  chart.append(svg('line',{x1:8,x2:292,y1:Y(0),y2:Y(0),stroke:'#2a2a32','stroke-width':1}),
-    svg('polyline',{points:vals.map((v,i)=>`${X(i)},${Y(v)}`).join(' '),fill:'none',stroke:'#38bdf8','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
-  s.history.forEach((h,i)=>{const cx=X(i+1),cy=Y(h.total),label=`${shortDay(h.date)}: ${signed(h.n)} that game, ${signed(h.total)} total`;
-    const dot=svg('circle',{cx,cy,r:4,fill:'#38bdf8',stroke:'#18181d','stroke-width':2}),hit=svg('circle',{cx,cy,r:12,fill:'transparent'});
-    const tip=svg('title',{});tip.textContent=label;hit.append(tip);hit.addEventListener('click',()=>read.textContent=label);chart.append(dot,hit)});
-  return[chart,read]}
-
-function statsPage(){
-  app.append(el('h1',{textContent:'Statistics'}));
-  const all=games.filter(finished).sort((a,b)=>a.date-b.date);
-  if(!all.length){app.append(el('p',{className:'mute',textContent:'Finish a game to see statistics here.'}));backup();return}
-  const months=[...new Set(all.map(g=>monthKey(g.date)))].reverse(),years=[...new Set(months.map(m=>m.slice(0,4)))];
-  const options=[['','All time'],...years.map(y=>[y,'Year '+y]),...months.map(m=>[m,new Date(m+'-15T12:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})])];
-  if(!options.some(o=>o[0]===period))period='';
-  const pick=el('select',{id:'period',ariaLabel:'Period'},...options.map(([value,textContent])=>el('option',{value,textContent})));pick.value=period;pick.onchange=()=>{period=pick.value;render()};
-  const done=all.filter(g=>monthKey(g.date).startsWith(period));
-  const players=new Map();
-  for(const g of done)for(const r of results(g)){
-    const k=r.name.toLowerCase(),s=players.get(k)??{name:r.name,games:0,wins:0,net:0,best:0,worst:0,buys:0,run:0,longest:0,history:[]};
-    s.games++;s.wins+=r.n>0;s.net+=r.n;s.best=Math.max(s.best,r.n);s.worst=Math.min(s.worst,r.n);s.buys+=r.buys;
-    s.run=r.n>0?Math.max(s.run,0)+1:r.n<0?Math.min(s.run,0)-1:0;s.longest=Math.max(s.longest,s.run);
-    s.history.push({date:g.date,n:r.n,total:s.net});players.set(k,s);
-  }
-  app.append(pick,el('div',{className:'card stats'},stat('Games',done.length),stat('Total played',money(done.reduce((a,g)=>a+potOf(g),0))),stat('Biggest game',money(Math.max(...done.map(potOf))))));
-  app.append(el('h2',{textContent:'Leaderboard'}));
-  [...players.values()].sort((a,b)=>b.net-a.net).forEach((s,i)=>{
-    const streak=s.run>1?`🔥 ${s.run} wins in a row`:s.run<-1?`${-s.run} losses in a row`:'';
-    const card=el('div',{className:'card'},
-      el('div',{className:'row'},el('div',{className:'grow big',textContent:`${i+1}. ${s.name}`}),el('div',{className:'big '+tone(s.net),textContent:signed(s.net)})),
-      el('div',{className:'mute',textContent:`${s.games} game${s.games>1?'s':''} · won ${Math.round(100*s.wins/s.games)}% · avg ${signed(Math.round(s.net/s.games))}`}),
-      el('div',{className:'mute',textContent:`Best ${signed(s.best)} · Worst ${signed(s.worst)} · ${s.buys} buy-in${s.buys>1?'s':''}`}),
-      el('div',{className:'mute',textContent:`Longest winning streak: ${s.longest}${streak?' · now '+streak:''}`}));
-    if(s.history.length>1)card.append(...trend(s),el('details',{},el('summary',{textContent:'Game by game'}),...s.history.map(h=>el('div',{className:'row'},el('div',{className:'grow mute',textContent:shortDay(h.date)}),el('div',{className:tone(h.n),textContent:signed(h.n)})))));
-    app.append(card)});
-  backup();
-}
-
 function handsPage(){
   app.append(el('h1',{textContent:'Hand rankings'}),el('p',{className:'mute',textContent:'Strongest first.'}));
   [['Royal flush','A to 10, same suit','A♠ K♠ Q♠ J♠ 10♠'],['Straight flush','Five in a row, same suit','9♥ 8♥ 7♥ 6♥ 5♥'],['Four of a kind','Four of one rank','Q♠ Q♥ Q♦ Q♣ 4♠'],
@@ -378,14 +332,14 @@ function render(){
   app.textContent='';
   if(error)app.append(el('p',{id:'err',textContent:error}));
   const g=games.find(x=>x.id===openId);
-  tab==='stats'?statsPage():tab==='hands'?handsPage():g?game(g):home();
+  tab==='hands'?handsPage():g?game(g):home();
   if(note)app.append(el('p',{className:'mute',textContent:note}));
-  app.append(el('nav',{},...[['games','♠ Games'],['stats','★ Stats'],['hands','♥\uFE0E Hands']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
+  app.append(el('nav',{},...[['games','♠ Games'],['hands','♥\uFE0E Hands']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
 }
 
 async function start(){
   const hot=window.claude?.hot;
-  openId=hot?.data?.openId??null;tab=hot?.data?.tab??'games';step=hot?.data?.step??'buy';
+  openId=hot?.data?.openId??null;tab=hot?.data?.tab==='hands'?'hands':'games';step=hot?.data?.step??'buy';
   hot?.snapshot?.(()=>({openId,tab,step}));
   try{
     const use=window.claude?.use;
