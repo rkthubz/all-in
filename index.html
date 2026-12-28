@@ -36,6 +36,11 @@ nav button{flex:1;border-color:transparent;color:var(--mute)}nav button.on{backg
 button.del{border-color:transparent;color:var(--down)}textarea{font:inherit;font-size:16px;width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .out{display:grid;grid-template-columns:minmax(0,1fr) 56px 80px;gap:8px;align-items:center;padding:8px 0}.out+.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
 button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
+button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
+select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.pc{display:inline-block;min-width:32px;text-align:center;background:#f4f4f5;color:#18181b;border-radius:6px;padding:3px 4px;font-weight:700;font-size:14px}.pc.red{color:#dc2626}.cards{display:flex;gap:4px;margin-top:6px}
+svg.trend{display:block;width:100%;height:auto;margin-top:8px}summary{color:var(--mute);font-size:13px;padding:6px 0}
+.card>.row+.mute,.card>.row+.down{margin-top:8px}
 #err{color:var(--down)}
 </style>
 </head>
@@ -43,7 +48,7 @@ button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.g
 <main id="app"><p class="mute">Loading…</p></main>
 <script>
 const app=document.getElementById('app'),LS='pokerNight.v1';
-let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',step='buy',timer=null;
+let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',period='',step='buy',timer=null;
 
 function el(tag,props={},...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(text,fn,cls='')=>el('button',{type:'button',textContent:text,className:cls,onclick:fn});
@@ -130,7 +135,7 @@ function buyStep(g){
   const msg=el('p',{className:'down'});
   const add=el('button',{className:'main',textContent:'Add'});add.style.alignSelf='end';
   const has=n=>g.players.some(p=>p.name.toLowerCase()===n.toLowerCase());
-  const join=n=>change(g,()=>g.players.push({name:n,buys:[g.buyIn],out:null}));
+  const join=n=>change(g,()=>{g.players.push({name:n,buys:[g.buyIn],out:null});g.banker||=n});
   const form=el('form',{},el('div',{className:'row'},w,add),msg);
   form.onsubmit=e=>{e.preventDefault();const n=name.value.trim();
     if(!n)return;
@@ -141,13 +146,27 @@ function buyStep(g){
   for(const x of games)for(const p of x.players)if(!has(p.name))seen.set(p.name.toLowerCase(),p.name);
   if(seen.size)app.append(el('div',{className:'mute',textContent:'Tap to add a regular:'}),el('div',{className:'row wrap'},...[...seen.values()].slice(0,12).map(n=>btn('+ '+n,()=>join(n)))));
 
+  if(g.players.length){
+    const card=el('div',{className:'card'},el('div',{className:'row'},el('div',{className:'grow'},el('div',{className:'big',textContent:'Banker mode'}),el('div',{className:'mute',textContent:'Track who paid cash and who is on credit'})),
+      btn(g.bankMode?'On':'Off',()=>change(g,()=>{g.bankMode=!g.bankMode;g.banker||=g.players[0].name}),g.bankMode?'on':'')));
+    if(g.bankMode){
+      const pick=select('banker',g.players.map(p=>p.name),bankerOf(g));pick.onchange=()=>change(g,()=>g.banker=pick.value);
+      const cash=g.players.reduce((a,p)=>a+paidCash(p),0);
+      card.append(el('div',{className:'row'},el('div',{className:'grow'},el('label',{textContent:'Banker',htmlFor:'banker'}),pick)),
+        el('div',{className:'mute',textContent:`Banker should be holding ${money(cash)}. Tap a buy-in below to switch cash or credit.`}));
+    }
+    app.append(card);
+  }
   g.players.forEach((p,i)=>{
-    const minus=btn('−',()=>change(g,()=>p.buys.pop()));minus.disabled=p.buys.length<2;minus.style.opacity=minus.disabled?.35:1;
+    const minus=btn('−',()=>change(g,()=>{p.buys.pop();if(p.credit)p.credit.length=Math.min(p.credit.length,p.buys.length)}));minus.disabled=p.buys.length<2;minus.style.opacity=minus.disabled?.35:1;
     minus.ariaLabel='Undo rebuy for '+p.name;
-    app.append(el('div',{className:'card row'},
+    const card=el('div',{className:'card'},el('div',{className:'row'},
       el('div',{className:'grow'},el('div',{className:'big',textContent:p.name}),el('div',{className:'mute',textContent:`${money(bought(p))} · ${num(chipsIn(g,p))} chips`})),
-      ...(editing?[twoTap('p'+i,'Remove','Tap to confirm',()=>change(g,()=>g.players.splice(i,1)),'del')]
+      ...(editing?[twoTap('p'+i,'Remove','Tap to confirm',()=>change(g,()=>removePlayer(g,i)),'del')]
         :[minus,btn('+ Rebuy',()=>change(g,()=>p.buys.push(g.buyIn)))])));
+    if(g.bankMode)card.append(el('div',{className:'row wrap'},...p.buys.map((amt,j)=>{const cr=!!p.credit?.[j];
+      return btn(`${money(amt)} ${cr?'credit':'cash'}`,()=>change(g,()=>{p.credit=p.buys.map((_,k)=>k===j?!cr:!!p.credit?.[k])}),'pill'+(cr?' credit':''))})));
+    app.append(card);
   });
   if(g.players.length)app.append(btn(editing?'Done editing':'Edit players',()=>{editing=!editing;confirmKey=null;render()}));
   if(g.players.length>1)app.append(btn('Game over: count chips ›',()=>go(()=>step='out'),'main wide'));
@@ -190,22 +209,85 @@ function outStep(g){
   app.append(done);update();
 }
 
+function select(id,names,value){const e=el('select',{id},...names.map(n=>el('option',{value:n,textContent:n})));e.value=value;return e}
+const paidCash=p=>p.buys.reduce((a,b,j)=>a+(p.credit?.[j]?0:b),0);
+const bankerOf=g=>(g.players.find(p=>p.name===g.banker)??g.players[0])?.name;
+function removePlayer(g,i){const [gone]=g.players.splice(i,1);
+  g.food=(g.food??[]).filter(f=>f.by!==gone.name).map(f=>({...f,who:f.who.filter(n=>n!==gone.name)})).filter(f=>f.who.length);
+  if(g.banker===gone.name)g.banker=g.players[0]?.name??''}
+// Cents each player is owed (+) or owes (-) for food and drinks.
+function foodBalance(g){const bal=new Map(g.players.map(p=>[p.name,0]));
+  for(const f of g.food??[]){bal.set(f.by,bal.get(f.by)+f.amt);
+    const each=Math.floor(f.amt/f.who.length);let extra=f.amt-each*f.who.length;
+    for(const n of f.who)bal.set(n,bal.get(n)-each-(extra-->0?1:0))}
+  return bal}
+function payments(g,res){
+  const food=foodBalance(g),all=res.map(x=>({name:x.name,n:x.n+food.get(x.name)}));
+  if(!g.bankMode)return settle(all);
+  // The banker holds the cash, so everyone else settles with the banker only.
+  const banker=bankerOf(g),pays=[];
+  g.players.forEach((p,i)=>{if(p.name===banker)return;const a=all[i].n+paidCash(p);
+    if(a>0)pays.push({from:banker,to:p.name,a});else if(a<0)pays.push({from:p.name,to:banker,a:-a})});
+  return pays}
+
+function foodStep(g){
+  if(g.players.length<2){app.append(el('p',{className:'mute',textContent:'Add at least two players first.'}));return}
+  app.append(el('p',{className:'mute',textContent:'Optional. Each bill is split between the people you pick and added to the settlement.'}));
+  const names=g.players.map(p=>p.name),who=new Set(names);
+  const [w1,what]=field('What (optional)',{id:'fwhat',placeholder:'Pizza',maxLength:30,autocomplete:'off'});
+  const [w2,amt]=field('Amount ($)',{id:'famt',inputMode:'decimal',placeholder:'0',autocomplete:'off'});
+  const by=select('fby',names,bankerOf(g));
+  const picks=names.map(n=>{const b=btn(n,()=>{who.has(n)?who.delete(n):who.add(n);b.className='pill'+(who.has(n)?' on':'');b.ariaPressed=String(who.has(n))},'pill on');b.ariaPressed='true';return b});
+  const msg=el('div',{className:'down'});
+  const form=el('form',{className:'card'},el('div',{className:'row'},w1,w2),el('div',{className:'row'},el('div',{className:'grow'},el('label',{textContent:'Paid by',htmlFor:'fby'}),by)),
+    el('div',{className:'mute',textContent:'Shared by (tap to leave someone out)'}),el('div',{className:'row wrap'},...picks),msg,el('button',{className:'main wide',textContent:'Add bill'}));
+  form.onsubmit=e=>{e.preventDefault();const c=parse(amt.value);
+    if(!c){msg.textContent='Enter an amount above 0.';return}
+    if(!who.size){msg.textContent='Pick at least one person.';return}
+    change(g,()=>(g.food??=[]).push({what:what.value.trim()||'Food & drinks',amt:c,by:by.value,who:names.filter(n=>who.has(n))}))};
+  app.append(form);
+  (g.food??[]).forEach((f,i)=>app.append(el('div',{className:'card row'},
+    el('div',{className:'grow'},el('div',{className:'big',textContent:`${f.what} · ${money(f.amt)}`}),el('div',{className:'mute',textContent:`${f.by} paid · shared by ${f.who.join(', ')}`})),
+    twoTap('f'+i,'Remove','Tap to confirm',()=>change(g,()=>g.food.splice(i,1)),'del'))));
+}
+
+function resultImage(g,res,pays){
+  const lines=[['h','WHO PAYS WHOM'],...(pays.length?pays.map(x=>['r',`${x.from} → ${x.to}`,money(x.a),'#ececf1']):[['r','Nothing to settle','','#ececf1']]),
+    ['h','POKER WIN / LOSS'],...res.map(x=>['r',x.name,signed(x.n),x.n>0?'#4ade80':x.n<0?'#f87171':'#ececf1'])];
+  const c=el('canvas',{width:1080,height:300+lines.length*90}),x=c.getContext('2d');
+  const text=(t,px,py,color,size,weight=400,align='left',max=900)=>{x.fillStyle=color;x.font=`${weight} ${size}px -apple-system,sans-serif`;x.textAlign=align;x.fillText(t,px,py,max)};
+  x.fillStyle='#0e0e11';x.fillRect(0,0,c.width,c.height);
+  text('All-In',70,120,'#38bdf8',76,800);text(title(g)+(g.food?.length?' · includes food & drinks':''),70,190,'#92929e',38);
+  let y=290;
+  for(const [kind,a,b,color] of lines){
+    if(kind==='h')text(a,70,y+20,'#92929e',34,700);
+    else{x.fillStyle='#18181d';x.fillRect(50,y-52,980,76);text(a,80,y,'#ececf1',42,500,'left',660);text(b,1000,y,color,42,700,'right',240)}
+    y+=90}
+  return c.toDataURL('image/png')}
+function shareImage(g,res,pays,button){
+  // Built without waiting, so iOS still treats the share as coming from the tap.
+  const url=resultImage(g,res,pays),bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
+  const file=new File([bytes],'all-in-results.png',{type:'image/png'});
+  if(navigator.canShare?.({files:[file]}))navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')button.textContent='Could not share'});
+  else el('a',{href:url,download:file.name}).click()}
+
 function resStep(g){
   if(!finished(g)){
     app.append(el('div',{className:'card mute',textContent:g.players.length<2?'Add at least two players.':'Results appear when the counted chips match the total.'}),
       btn('Count chips ›',()=>go(()=>step='out'),'main wide'));return}
-  const res=results(g).sort((a,b)=>b.n-a.n),pays=settle(res);
+  const res=results(g),pays=payments(g,res);
+  res.sort((a,b)=>b.n-a.n);
   app.append(el('h2',{textContent:'Who pays whom'}));
-  const box=el('div',{className:'card'});
-  if(!pays.length)box.append(el('div',{textContent:'Everyone broke even.'}));
-  for(const x of pays)box.append(el('div',{className:'row'},el('div',{className:'grow',textContent:`${x.from} → ${x.to}`}),el('div',{className:'big',textContent:money(x.a,g)})));
-  if(pays.length){
-    const text=`All-In · ${title(g)}\n`+pays.map(x=>`${x.from} pays ${x.to} ${money(x.a,g)}`).join('\n');
-    const copy=btn('Copy results',()=>navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',()=>copy.textContent='Could not copy'),'wide');
-    box.append(copy);
-  }
-  app.append(box,el('h2',{textContent:'Win / loss'}),
-    el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n,g)})))));
+  const notes=[g.bankMode?`Banker: ${bankerOf(g)}. Cash already paid in is counted.`:'',g.food?.length?'Includes food & drinks.':''].filter(Boolean).join(' ');
+  const box=el('div',{className:'card'},notes?el('div',{className:'mute',textContent:notes}):null);
+  if(!pays.length)box.append(el('div',{textContent:'Nothing to settle.'}));
+  for(const x of pays)box.append(el('div',{className:'row'},el('div',{className:'grow',textContent:`${x.from} → ${x.to}`}),el('div',{className:'big',textContent:money(x.a)})));
+  const text=`All-In · ${title(g)}\n`+(pays.map(x=>`${x.from} pays ${x.to} ${money(x.a)}`).join('\n')||'Nothing to settle');
+  const share=btn('Share as image',()=>shareImage(g,res,pays,share),'main wide');
+  const copy=btn('Copy as text',()=>navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',()=>copy.textContent='Could not copy'),'wide');
+  box.append(share,copy);
+  app.append(box,el('h2',{textContent:'Poker win / loss'}),
+    el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n)})))));
 }
 
 function game(g){
@@ -213,11 +295,11 @@ function game(g){
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('h1',{textContent:title(g)}),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
-    el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
-  ({buy:buyStep,out:outStep,res:resStep})[step](g);
+    el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['food','Food'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
+  ({buy:buyStep,out:outStep,food:foodStep,res:resStep})[step](g);
 }
 
-function valid(g){return g&&/^g[a-z0-9]+$/.test(g.id)&&g.date>0&&g.buyIn>0&&Array.isArray(g.players)&&g.players.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.buys)&&p.buys.every(Number.isFinite)&&(p.out==null||Number.isFinite(p.out)))}
+function valid(g){return g&&/^g[a-z0-9]+$/.test(g.id)&&g.date>0&&g.buyIn>0&&Array.isArray(g.players)&&g.players.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.buys)&&p.buys.every(Number.isFinite)&&(p.out==null||Number.isFinite(p.out))&&(p.credit==null||Array.isArray(p.credit)))&&(g.food==null||Array.isArray(g.food)&&g.food.every(f=>f&&f.amt>0&&Array.isArray(f.who)&&f.who.length&&[f.by,...f.who].every(n=>g.players.some(p=>p.name===n))))}
 function backup(){
   const box=el('div',{className:'card'},el('div',{className:'mute',textContent:'Keep your own copy: copy the backup and paste it into Notes. To bring games back, paste it below and tap Restore.'}));
   const area=el('textarea',{rows:3,placeholder:'Paste a backup here',ariaLabel:'Backup text'});
@@ -235,31 +317,68 @@ function backup(){
   app.append(el('h2',{textContent:'Backup'}),box);
 }
 
+const monthKey=d=>{const x=new Date(d);return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}`};
+const shortDay=d=>new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// Running total after each game, starting from zero. Tap a dot to read it.
+function trend(s){
+  const NS='http://www.w3.org/2000/svg',svg=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e};
+  const vals=[0,...s.history.map(h=>h.total)],lo=Math.min(...vals),span=Math.max(...vals)-lo||1;
+  const X=i=>8+i*284/(vals.length-1),Y=v=>8+(1-(v-lo)/span)*54;
+  const chart=svg('svg',{viewBox:'0 0 300 70',class:'trend',role:'img','aria-label':`${s.name}: running total ${signed(s.net)}`});
+  const read=el('div',{className:'mute',textContent:'Running total · tap a dot for details'});
+  chart.append(svg('line',{x1:8,x2:292,y1:Y(0),y2:Y(0),stroke:'#2a2a32','stroke-width':1}),
+    svg('polyline',{points:vals.map((v,i)=>`${X(i)},${Y(v)}`).join(' '),fill:'none',stroke:'#38bdf8','stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'}));
+  s.history.forEach((h,i)=>{const cx=X(i+1),cy=Y(h.total),label=`${shortDay(h.date)}: ${signed(h.n)} that game, ${signed(h.total)} total`;
+    const dot=svg('circle',{cx,cy,r:4,fill:'#38bdf8',stroke:'#18181d','stroke-width':2}),hit=svg('circle',{cx,cy,r:12,fill:'transparent'});
+    const tip=svg('title',{});tip.textContent=label;hit.append(tip);hit.addEventListener('click',()=>read.textContent=label);chart.append(dot,hit)});
+  return[chart,read]}
+
 function statsPage(){
   app.append(el('h1',{textContent:'Statistics'}));
-  const done=games.filter(finished);
-  if(!done.length){app.append(el('p',{className:'mute',textContent:'Finish a game to see statistics here.'}));backup();return}
+  const all=games.filter(finished).sort((a,b)=>a.date-b.date);
+  if(!all.length){app.append(el('p',{className:'mute',textContent:'Finish a game to see statistics here.'}));backup();return}
+  const months=[...new Set(all.map(g=>monthKey(g.date)))].reverse(),years=[...new Set(months.map(m=>m.slice(0,4)))];
+  const options=[['','All time'],...years.map(y=>[y,'Year '+y]),...months.map(m=>[m,new Date(m+'-15T12:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})])];
+  if(!options.some(o=>o[0]===period))period='';
+  const pick=el('select',{id:'period',ariaLabel:'Period'},...options.map(([value,textContent])=>el('option',{value,textContent})));pick.value=period;pick.onchange=()=>{period=pick.value;render()};
+  const done=all.filter(g=>monthKey(g.date).startsWith(period));
   const players=new Map();
   for(const g of done)for(const r of results(g)){
-    const k=r.name.toLowerCase(),s=players.get(k)??{name:r.name,games:0,wins:0,net:0,best:0,worst:0,buys:0,spent:0};
-    s.games++;s.wins+=r.n>0;s.net+=r.n;s.best=Math.max(s.best,r.n);s.worst=Math.min(s.worst,r.n);s.buys+=r.buys;s.spent+=r.spent;players.set(k,s);
+    const k=r.name.toLowerCase(),s=players.get(k)??{name:r.name,games:0,wins:0,net:0,best:0,worst:0,buys:0,run:0,longest:0,history:[]};
+    s.games++;s.wins+=r.n>0;s.net+=r.n;s.best=Math.max(s.best,r.n);s.worst=Math.min(s.worst,r.n);s.buys+=r.buys;
+    s.run=r.n>0?Math.max(s.run,0)+1:r.n<0?Math.min(s.run,0)-1:0;s.longest=Math.max(s.longest,s.run);
+    s.history.push({date:g.date,n:r.n,total:s.net});players.set(k,s);
   }
-  app.append(el('div',{className:'card stats'},stat('Games',done.length),stat('Total played',money(done.reduce((a,g)=>a+potOf(g),0))),stat('Biggest game',money(Math.max(...done.map(potOf))))));
+  app.append(pick,el('div',{className:'card stats'},stat('Games',done.length),stat('Total played',money(done.reduce((a,g)=>a+potOf(g),0))),stat('Biggest game',money(Math.max(...done.map(potOf))))));
   app.append(el('h2',{textContent:'Leaderboard'}));
-  [...players.values()].sort((a,b)=>b.net-a.net).forEach((s,i)=>app.append(el('div',{className:'card'},
-    el('div',{className:'row'},el('div',{className:'grow big',textContent:`${i+1}. ${s.name}`}),el('div',{className:'big '+tone(s.net),textContent:signed(s.net)})),
-    el('div',{className:'mute',textContent:`${s.games} game${s.games>1?'s':''} · won ${s.wins} · ${s.buys} buy-in${s.buys>1?'s':''} (${money(s.spent)})`}),
-    el('div',{className:'mute',textContent:`Best ${signed(s.best)} · Worst ${signed(s.worst)}`}))));
+  [...players.values()].sort((a,b)=>b.net-a.net).forEach((s,i)=>{
+    const streak=s.run>1?`🔥 ${s.run} wins in a row`:s.run<-1?`${-s.run} losses in a row`:'';
+    const card=el('div',{className:'card'},
+      el('div',{className:'row'},el('div',{className:'grow big',textContent:`${i+1}. ${s.name}`}),el('div',{className:'big '+tone(s.net),textContent:signed(s.net)})),
+      el('div',{className:'mute',textContent:`${s.games} game${s.games>1?'s':''} · won ${Math.round(100*s.wins/s.games)}% · avg ${signed(Math.round(s.net/s.games))}`}),
+      el('div',{className:'mute',textContent:`Best ${signed(s.best)} · Worst ${signed(s.worst)} · ${s.buys} buy-in${s.buys>1?'s':''}`}),
+      el('div',{className:'mute',textContent:`Longest winning streak: ${s.longest}${streak?' · now '+streak:''}`}));
+    if(s.history.length>1)card.append(...trend(s),el('details',{},el('summary',{textContent:'Game by game'}),...s.history.map(h=>el('div',{className:'row'},el('div',{className:'grow mute',textContent:shortDay(h.date)}),el('div',{className:tone(h.n),textContent:signed(h.n)})))));
+    app.append(card)});
   backup();
+}
+
+function handsPage(){
+  app.append(el('h1',{textContent:'Hand rankings'}),el('p',{className:'mute',textContent:'Strongest first.'}));
+  [['Royal flush','A to 10, same suit','A♠ K♠ Q♠ J♠ 10♠'],['Straight flush','Five in a row, same suit','9♥ 8♥ 7♥ 6♥ 5♥'],['Four of a kind','Four of one rank','Q♠ Q♥ Q♦ Q♣ 4♠'],
+   ['Full house','Three of a kind plus a pair','K♠ K♥ K♦ 7♣ 7♠'],['Flush','Five of the same suit','A♦ J♦ 8♦ 6♦ 2♦'],['Straight','Five in a row, any suit','10♣ 9♦ 8♠ 7♥ 6♣'],
+   ['Three of a kind','Three of one rank','8♠ 8♥ 8♦ K♣ 3♠'],['Two pair','Two different pairs','J♠ J♦ 4♥ 4♣ A♠'],['One pair','Two of one rank','10♠ 10♥ K♦ 7♣ 2♠'],['High card','None of the above','A♠ J♥ 8♦ 5♣ 2♠']]
+  .forEach(([name,desc,cards],i)=>app.append(el('div',{className:'card'},el('div',{className:'big',textContent:`${i+1}. ${name}`}),el('div',{className:'mute',textContent:desc}),
+    el('div',{className:'cards'},...cards.split(' ').map(c=>el('span',{className:'pc'+(/[♥♦]/.test(c)?' red':''),textContent:c+'\uFE0E'}))))));
 }
 
 function render(){
   app.textContent='';
   if(error)app.append(el('p',{id:'err',textContent:error}));
   const g=games.find(x=>x.id===openId);
-  tab==='stats'?statsPage():g?game(g):home();
+  tab==='stats'?statsPage():tab==='hands'?handsPage():g?game(g):home();
   if(note)app.append(el('p',{className:'mute',textContent:note}));
-  app.append(el('nav',{},...[['games','♠ Games'],['stats','★ Stats']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
+  app.append(el('nav',{},...[['games','♠ Games'],['stats','★ Stats'],['hands','♥\uFE0E Hands']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
 }
 
 async function start(){
