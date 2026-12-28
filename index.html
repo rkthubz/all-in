@@ -37,6 +37,7 @@ button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.g
 button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .card>.row+.mute,.card>.row+.down{margin-top:8px}
+button.gear{min-width:48px;min-height:48px;padding:0;font-size:28px;line-height:1}
 #err{color:var(--down)}
 </style>
 </head>
@@ -289,7 +290,7 @@ function settingsPanel(g){
 function game(g){
   app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
-      Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},settings?'on':''),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
+      Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},'gear'+(settings?' on':'')),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
     el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['food','Food'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
