@@ -38,6 +38,13 @@ button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}but
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .card>.row+.mute,.card>.row+.down{margin-top:8px}
 button.gear{min-width:48px;min-height:48px;padding:0;font-size:28px;line-height:1}
+.hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;padding:18px 16px;margin-bottom:8px;border-radius:18px;border:1px solid var(--line);background:radial-gradient(120% 140% at 100% 0,#38bdf83d,transparent 60%),var(--card)}
+.hero h1{margin:0;font-size:30px;font-weight:800}.hero svg{flex:none}.hero .fan{position:absolute;right:6px;top:6px}
+.chip{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:repeating-conic-gradient(#f4f4f5 0 18deg,var(--c) 18deg 60deg)}
+.chip::after{content:attr(data-letter);width:26px;height:26px;border-radius:50%;background:var(--c);display:grid;place-items:center;font-weight:800;font-size:13px;color:#0e0e11;box-shadow:inset 0 0 0 1px #0004}
+.winner{text-align:center;padding:18px;border-color:#fbbf2466;background:radial-gradient(90% 120% at 50% 0,#fbbf2433,transparent 70%),var(--card)}
+.winner svg{display:block;margin:0 auto 6px}.winner b{display:block;font-size:22px}
+.empty{text-align:center;padding:28px 16px;color:var(--mute)}.empty svg{display:block;margin:0 auto 8px}
 #err{color:var(--down)}
 </style>
 </head>
@@ -104,8 +111,20 @@ function settle(res){
 function field(label,props){const i=el('input',props);return[el('div',{className:'grow'},el('label',{textContent:label,htmlFor:props.id}),i),i]}
 const stat=(l,v)=>el('div',{},el('b',{textContent:v}),el('span',{className:'mute',textContent:l}));
 
+// Drawings are fixed markup; player names never go into them.
+function art(markup){const d=document.createElement('div');d.innerHTML=markup;return d.firstElementChild}
+const chipArt=(size,color)=>`<svg width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="${color}"/><circle cx="50" cy="50" r="41" fill="none" stroke="#f4f4f5" stroke-width="12" stroke-dasharray="14 28.9"/><circle cx="50" cy="50" r="30" fill="#0e0e11"/><path d="M50 30C56 40 68 45 68 55c0 9-10 11-15 6l4 10H43l4-10c-5 5-15 3-15-6 0-10 12-15 18-25Z" fill="${color}"/></svg>`;
+const card=(x,turn,rank,suit,color)=>`<g transform="rotate(${turn} 60 110)"><rect x="${x}" y="18" width="40" height="58" rx="6" fill="#f4f4f5" stroke="#0e0e11"/><text x="${x+6}" y="34" font-size="14" font-weight="800" fill="${color}">${rank}</text><text x="${x+20}" y="60" font-size="24" text-anchor="middle" fill="${color}">${suit}&#xFE0E;</text></g>`;
+const fanArt=`<svg width="132" height="90" viewBox="-6 0 132 90" aria-hidden="true">${card(12,-10,'A','♠','#18181b')}${card(42,0,'A','♥','#dc2626')}${card(72,10,'A','♦','#dc2626')}</svg>`;
+const trophyArt=`<svg width="52" height="52" viewBox="0 0 48 48" aria-hidden="true"><path d="M13 6h22v10c0 8-5 13-11 13s-11-5-11-13Z" fill="#fbbf24"/><path d="M13 10H6c0 7 3 11 9 11M35 10h7c0 7-3 11-9 11" fill="none" stroke="#fbbf24" stroke-width="3"/><path d="M21 28h6v8h-6zM14 36h20v6H14z" fill="#d97706"/></svg>`;
+// Colour follows the player's seat, so people in one game look different.
+const CHIPS=['#38bdf8','#f87171','#fbbf24','#f472b6','#fb923c','#cbd5e1','#60a5fa','#fda4af'];
+function chip(g,name){const e=el('span',{className:'chip',ariaHidden:'true'});
+  e.style.setProperty('--c',CHIPS[g.players.findIndex(p=>p.name===name)%CHIPS.length]);e.dataset.letter=[...name][0].toUpperCase();return e}
+
 function home(){
-  app.append(el('h1',{textContent:'All-In'}));
+  const fan=art(fanArt);fan.classList.add('fan');
+  app.append(el('div',{className:'hero'},art(chipArt(56,'#38bdf8')),el('h1',{textContent:'All-In'}),fan));
   const last=games[0];
   const [w3,buy]=field('Buy-in ($)',{id:'gbuy',inputMode:'decimal',value:last?String(last.buyIn/100):'20'});
   const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:'80'});
@@ -120,8 +139,10 @@ function home(){
     go(()=>{games.unshift(g);openId=g.id;step='buy';save(g)})};
   app.append(form);
   if(games.length)app.append(el('h2',{textContent:'Your games'}));
+  else app.append(el('div',{className:'empty'},art(chipArt(72,'#3f3f4a')),el('div',{textContent:'No games yet. Deal the first one!'})));
   for(const g of games){
     app.append(el('button',{type:'button',className:'card row game',onclick:()=>go(()=>{openId=g.id;step=finished(g)?'res':'buy'})},
+      art(chipArt(36,finished(g)?'#38bdf8':'#fbbf24')),
       el('span',{className:'grow'},el('b',{textContent:title(g)}),el('span',{className:'mute',textContent:`${g.players.length} players · ${money(potOf(g))} · ${finished(g)?'Finished':'In progress'}`})),
       el('span',{className:'mute',textContent:'›',ariaHidden:'true'})));
   }
@@ -147,7 +168,7 @@ function buyStep(g){
   g.players.forEach((p,i)=>{
     const minus=btn('−',()=>change(g,()=>{p.buys.pop();if(p.credit)p.credit.length=Math.min(p.credit.length,p.buys.length)}));minus.disabled=p.buys.length<2;minus.style.opacity=minus.disabled?.35:1;
     minus.ariaLabel='Undo rebuy for '+p.name;
-    const card=el('div',{className:'card'},el('div',{className:'row'},
+    const card=el('div',{className:'card'},el('div',{className:'row'},chip(g,p.name),
       el('div',{className:'grow'},el('div',{className:'big',textContent:p.name}),el('div',{className:'mute',textContent:`${money(bought(p))} · ${num(chipsIn(g,p))} chips`})),
       ...(editing?[twoTap('p'+i,'Remove','Tap to confirm',()=>change(g,()=>removePlayer(g,i)),'del')]
         :[minus,btn('+ Rebuy',()=>change(g,()=>p.buys.push(g.buyIn)))])));
@@ -264,6 +285,8 @@ function resStep(g){
       btn('Count chips ›',()=>go(()=>step='out'),'main wide'));return}
   const res=results(g),pays=payments(g,res);
   res.sort((a,b)=>b.n-a.n);
+  if(res[0].n>0){const top=res.filter(x=>x.n===res[0].n).map(x=>x.name);
+    app.append(el('div',{className:'card winner'},art(trophyArt),el('div',{className:'mute',textContent:top.length>1?'Top winners':'Winner of the night'}),el('b',{textContent:top.join(' & ')}),el('div',{className:'big up',textContent:signed(res[0].n)})))}
   app.append(el('h2',{textContent:'Who pays whom'}));
   const notes=[g.bankMode?`Banker: ${bankerOf(g)}. Cash already paid in is counted.`:'',g.food?.length?'Includes food & drinks.':''].filter(Boolean).join(' ');
   const box=el('div',{className:'card'},notes?el('div',{className:'mute',textContent:notes}):null);
@@ -274,7 +297,7 @@ function resStep(g){
   const copy=btn('Copy as text',()=>navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',()=>copy.textContent='Could not copy'),'wide');
   box.append(share,copy);
   app.append(box,el('h2',{textContent:'Poker win / loss'}),
-    el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n)})))));
+    el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},chip(g,x.name),el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n)})))));
 }
 
 function settingsPanel(g){
