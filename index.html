@@ -60,14 +60,14 @@ const potOf=g=>g.players.reduce((a,p)=>a+bought(p),0);
 const chipsIn=(g,p)=>p.buys.length*g.chips;
 const chipsTotal=g=>g.players.reduce((a,p)=>a+chipsIn(g,p),0);
 const chipsOut=g=>g.players.reduce((a,p)=>a+(p.out??0),0);
-const finished=g=>g.players.length>1&&g.players.every(p=>p.out!=null)&&Math.abs(chipsOut(g)-chipsTotal(g))<.001;
+const finished=g=>g.players.length>1&&Math.abs(chipsOut(g)-chipsTotal(g))<.001;
 const worth=(g,chips)=>Math.round(chips*g.buyIn/g.chips);
 // Older games stored cash-outs as money: treat them as 1 chip = 1 unit.
 function upgrade(g){if(!g.chips){g.chips=g.buyIn/100;for(const p of g.players)if(p.out!=null)p.out/=100}return g}
 
 // Money result per player of a finished game. Rounding cents are shared so results always add to zero.
 function results(g){
-  const exact=g.players.map(p=>p.out*g.buyIn/g.chips),cents=exact.map(Math.floor);
+  const exact=g.players.map(p=>(p.out??0)*g.buyIn/g.chips),cents=exact.map(Math.floor);
   let left=potOf(g)-cents.reduce((a,b)=>a+b,0);
   exact.map((x,i)=>[x-cents[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(left>0){cents[i]++;left--}});
   return g.players.map((p,i)=>({name:p.name,n:cents[i]-bought(p),buys:p.buys.length,spent:bought(p)}));
@@ -155,13 +155,14 @@ function buyStep(g){
 
 function outStep(g){
   if(!g.players.length){app.append(el('p',{className:'mute',textContent:'Add players first.'}));return}
-  app.append(el('p',{className:'mute',textContent:`1 pot = ${num(g.chips)} chips. Enter 0 chips for anyone with none.`}));
-  const status=el('div',{className:'card big'}),inputs=[];
+  app.append(el('p',{className:'mute',textContent:`1 pot = ${num(g.chips)} chips. Leave blank for anyone with no chips.`}));
+  const status=el('div',{className:'card big'}),inputs=[],shows=[];
   const done=btn('See results ›',()=>go(()=>step='res'),'main wide');
   const update=()=>{
-    const waiting=g.players.filter(p=>p.out==null).length,diff=chipsTotal(g)-chipsOut(g);
-    status.textContent=waiting?`${num(Math.abs(diff))} chips ${diff<0?'too many':'left to count'}`:Math.abs(diff)<.001?'✓ Chips match':`${num(Math.abs(diff))} chips ${diff<0?'too many':'missing'}`;
-    status.className='card big '+(finished(g)?'up':diff<-.001||(!waiting&&diff>.001)?'down':'');
+    const diff=chipsTotal(g)-chipsOut(g);
+    status.textContent=Math.abs(diff)<.001?'✓ Chips match':`${num(Math.abs(diff))} chips ${diff<0?'too many':'left to count'}`;
+    status.className='card big '+(finished(g)?'up':diff<-.001?'down':'');
+    shows.forEach(f=>f());
     done.hidden=!finished(g);
   };
   const list=el('div',{className:'card'},el('div',{className:'out head'},el('span',{textContent:'Player'}),el('span',{textContent:'Pots'}),el('span',{textContent:'+ Chips'})));
@@ -172,18 +173,18 @@ function outStep(g){
     const box=(id,label,value,hint)=>el('input',{id,className:'chips',inputMode:'numeric',placeholder:'0',ariaLabel:label+' for '+p.name,value,enterKeyHint:hint,autocomplete:'off'});
     const potIn=box('pot'+i,'Pots',pots?String(pots):'','next');
     const chipIn=box('out'+i,'Chips',rest==null?'':String(rest),i<g.players.length-1?'next':'done');
-    const show=()=>{const n=p.out==null?null:worth(g,p.out)-bought(p);
-      info.textContent=n==null?`Bought ${num(chipsIn(g,p))}`:`${num(p.out)} chips · ${n?signed(n):'even'}`;
+    const show=()=>{if(info.dataset.bad)return;const chips=p.out??(finished(g)?0:null),n=chips==null?null:worth(g,chips)-bought(p);
+      info.textContent=n==null?`Bought ${num(chipsIn(g,p))}`:`${num(chips)} chips · ${n?signed(n):'even'}`;
       info.className=n==null?'mute':tone(n)||'mute'};
     const read=()=>{const a=potIn.value.trim(),b=chipIn.value.trim();
       const np=a===''?0:/^\d+$/.test(a)?Number(a):null,c=b===''?0:parse(b);
-      if(np===null||c===null){p.out=null;delete p.pots;info.textContent='Numbers only (whole pots)';info.className='down'}
-      else{if(a===''&&b===''){p.out=null;delete p.pots}else{p.pots=np;p.out=np*g.chips+c/100}show()}
+      if(np===null||c===null){p.out=null;delete p.pots;info.dataset.bad='1';info.textContent='Numbers only (whole pots)';info.className='down'}
+      else{delete info.dataset.bad;if(a===''&&b===''){p.out=null;delete p.pots}else{p.pots=np;p.out=np*g.chips+c/100}}
       update();clearTimeout(timer);timer=setTimeout(()=>save(g),600)};
     for(const input of [potIn,chipIn]){const at=inputs.push(input)-1;
       input.oninput=read;input.onchange=()=>{clearTimeout(timer);save(g)};
       input.onkeydown=e=>{if(e.key==='Enter')inputs[at+1]?inputs[at+1].focus():input.blur()}}
-    show();
+    shows.push(show);
     list.append(el('div',{className:'out'},el('div',{},el('div',{className:'big',textContent:p.name}),info),potIn,chipIn));
   });
   app.append(done);update();
@@ -191,7 +192,7 @@ function outStep(g){
 
 function resStep(g){
   if(!finished(g)){
-    app.append(el('div',{className:'card mute',textContent:g.players.length<2?'Add at least two players.':'Results appear when everyone’s chips are entered and the total matches.'}),
+    app.append(el('div',{className:'card mute',textContent:g.players.length<2?'Add at least two players.':'Results appear when the counted chips match the total.'}),
       btn('Count chips ›',()=>go(()=>step='out'),'main wide'));return}
   const res=results(g).sort((a,b)=>b.n-a.n),pays=settle(res);
   app.append(el('h2',{textContent:'Who pays whom'}));
