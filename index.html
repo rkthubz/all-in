@@ -106,7 +106,7 @@ function home(){
   app.append(el('h1',{textContent:'All-In'}));
   const last=games[0];
   const [w3,buy]=field('Buy-in ($)',{id:'gbuy',inputMode:'decimal',value:last?String(last.buyIn/100):'20'});
-  const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:last?String(last.chips):'200'});
+  const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:'80'});
   const hint=el('p',{className:'mute'}),msg=el('p',{className:'down'});msg.style.margin=0;
   const preview=()=>{const b=parse(buy.value),c=parse(chips.value);
     hint.textContent=b&&c?`1 chip = $${Number((b/c).toFixed(4))}`:''};
