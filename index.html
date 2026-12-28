@@ -15,7 +15,7 @@
 :root{--bg:#0e0e11;--card:#18181d;--line:#2a2a32;--text:#ececf1;--mute:#92929e;--accent:#38bdf8;--up:#4ade80;--down:#f87171}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;
-padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 80px);color-scheme:dark;font-variant-numeric:tabular-nums}
+padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px);color-scheme:dark;font-variant-numeric:tabular-nums}
 main{max-width:480px;margin:0 auto}
 h1{font-size:22px;margin:8px 0 2px;letter-spacing:-.01em}h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:20px 0 6px}
 .mute{color:var(--mute);font-size:13px}.up{color:var(--up)}.down{color:var(--down)}.big{font-size:16px;font-weight:600;white-space:nowrap}
@@ -31,8 +31,6 @@ input.chips{font-size:18px;font-weight:600;text-align:right}
 label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats b{display:block;font-size:17px;overflow-wrap:anywhere}
 .seg{display:flex;gap:4px;margin:10px 0;padding:3px;background:var(--card);border-radius:12px}.seg button{flex:1;padding:0 4px;min-height:34px;border-color:transparent}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);background:var(--bg);border-top:1px solid var(--line)}
-nav button{flex:1;border-color:transparent;color:var(--mute)}nav button.on{background:var(--card);color:var(--accent)}
 button.del{border-color:transparent;color:var(--down)}textarea{font:inherit;font-size:16px;width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
 .out{display:grid;grid-template-columns:minmax(0,1fr) 56px 80px;gap:8px;align-items:center;padding:8px 0}.out+.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
 button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
@@ -106,8 +104,10 @@ function settle(res){
 function field(label,props){const i=el('input',props);return[el('div',{className:'grow'},el('label',{textContent:label,htmlFor:props.id}),i),i]}
 const stat=(l,v)=>el('div',{},el('b',{textContent:v}),el('span',{className:'mute',textContent:l}));
 
+const handsBtn=text=>Object.assign(btn(text,()=>go(()=>tab='hands')),{ariaLabel:'Hand rankings'});
+
 function home(){
-  app.append(el('h1',{textContent:'All-In'}));
+  app.append(el('div',{className:'row'},el('h1',{className:'grow',textContent:'All-In'}),handsBtn('♥\uFE0E Hands')));
   const last=games[0];
   const [w3,buy]=field('Buy-in ($)',{id:'gbuy',inputMode:'decimal',value:last?String(last.buyIn/100):'20'});
   const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:'80'});
@@ -293,6 +293,7 @@ function settingsPanel(g){
 function game(g){
   app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
+      handsBtn('Hands'),
       Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},settings?'on':''),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
@@ -320,7 +321,7 @@ function backup(){
 }
 
 function handsPage(){
-  app.append(el('h1',{textContent:'Hand rankings'}),el('p',{className:'mute',textContent:'Strongest first.'}));
+  app.append(btn('‹ Back',()=>go(()=>tab='games')),el('h1',{textContent:'Hand rankings'}),el('p',{className:'mute',textContent:'Strongest first.'}));
   [['Royal flush','A to 10, same suit','A♠ K♠ Q♠ J♠ 10♠'],['Straight flush','Five in a row, same suit','9♥ 8♥ 7♥ 6♥ 5♥'],['Four of a kind','Four of one rank','Q♠ Q♥ Q♦ Q♣ 4♠'],
    ['Full house','Three of a kind plus a pair','K♠ K♥ K♦ 7♣ 7♠'],['Flush','Five of the same suit','A♦ J♦ 8♦ 6♦ 2♦'],['Straight','Five in a row, any suit','10♣ 9♦ 8♠ 7♥ 6♣'],
    ['Three of a kind','Three of one rank','8♠ 8♥ 8♦ K♣ 3♠'],['Two pair','Two different pairs','J♠ J♦ 4♥ 4♣ A♠'],['One pair','Two of one rank','10♠ 10♥ K♦ 7♣ 2♠'],['High card','None of the above','A♠ J♥ 8♦ 5♣ 2♠']]
@@ -334,7 +335,6 @@ function render(){
   const g=games.find(x=>x.id===openId);
   tab==='hands'?handsPage():g?game(g):home();
   if(note)app.append(el('p',{className:'mute',textContent:note}));
-  app.append(el('nav',{},...[['games','♠ Games'],['hands','♥\uFE0E Hands']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
 }
 
 async function start(){
