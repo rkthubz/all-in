@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e0e11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="All-In">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>All-In</title>
+<meta name="claude:search" content="A phone-sized tracker for a home poker game. Add players, record buy-ins, rebuys and cash-outs, check the pot balances, and see who pays whom. Clean dark look with past games saved.">
+<style>
+:root{--bg:#0e0e11;--card:#18181d;--line:#2a2a32;--text:#ececf1;--mute:#92929e;--accent:#38bdf8;--up:#4ade80;--down:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;
+padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 80px);color-scheme:dark;font-variant-numeric:tabular-nums}
+main{max-width:480px;margin:0 auto}
+h1{font-size:22px;margin:8px 0 2px;letter-spacing:-.01em}h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:20px 0 6px}
+.mute{color:var(--mute);font-size:13px}.up{color:var(--up)}.down{color:var(--down)}.big{font-size:16px;font-weight:600;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:center}.row>.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.row+.row,.card>.mute+.row,.card>.up+.row,.card>.down+.row{margin-top:8px}.wrap{flex-wrap:wrap}
+button{font:inherit;font-size:14px;font-weight:600;min-height:38px;min-width:38px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);touch-action:manipulation}
+button.main,button.on{background:var(--accent);border-color:var(--accent);color:#0e0e11}
+button.wide{width:100%;margin-top:12px;min-height:44px}
+input{font:inherit;font-size:16px;min-height:40px;width:100%;min-width:0;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+input.chips{font-size:18px;font-weight:600;text-align:right}
+label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats b{display:block;font-size:17px;overflow-wrap:anywhere}
+.seg{display:flex;gap:4px;margin:10px 0;padding:3px;background:var(--card);border-radius:12px}.seg button{flex:1;padding:0 4px;min-height:34px;border-color:transparent}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);background:var(--bg);border-top:1px solid var(--line)}
+nav button{flex:1;border-color:transparent;color:var(--mute)}nav button.on{background:var(--card);color:var(--accent)}
+button.del{border-color:transparent;color:var(--down)}textarea{font:inherit;font-size:16px;width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.out{display:grid;grid-template-columns:minmax(0,1fr) 56px 80px;gap:8px;align-items:center;padding:8px 0}.out+.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
+button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
+#err{color:var(--down)}
+</style>
+</head>
+<body>
+<main id="app"><p class="mute">Loading…</p></main>
+<script>
+const app=document.getElementById('app'),LS='pokerNight.v1';
+let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',step='buy',timer=null;
+
+function el(tag,props={},...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids.filter(k=>k!=null));return e}
+const btn=(text,fn,cls='')=>el('button',{type:'button',textContent:text,className:cls,onclick:fn});
+const num=n=>n.toLocaleString(undefined,{maximumFractionDigits:2});
+const money=c=>(c<0?'-':'')+'$'+num(Math.abs(c)/100);
+const day=d=>new Date(d).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+// A game is named by its date; later games on the same day get a number.
+function title(g){const same=games.filter(x=>day(x.date)===day(g.date)).sort((a,b)=>a.date-b.date);const n=same.indexOf(g);return day(g.date)+(n>0?` #${n+1}`:'')}
+const signed=(c,g)=>(c>0?'+':'')+money(c,g);
+const tone=n=>n>0?'up':n<0?'down':'';
+function parse(s){s=String(s).trim().replace(',','.');if(!/^\d+(\.\d{1,2})?$|^\.\d{1,2}$/.test(s))return null;return Math.round(Number(s)*100)}
+const bought=p=>p.buys.reduce((a,b)=>a+b,0);
+const potOf=g=>g.players.reduce((a,p)=>a+bought(p),0);
+const chipsIn=(g,p)=>p.buys.length*g.chips;
+const chipsTotal=g=>g.players.reduce((a,p)=>a+chipsIn(g,p),0);
+const chipsOut=g=>g.players.reduce((a,p)=>a+(p.out??0),0);
+const finished=g=>g.players.length>1&&g.players.every(p=>p.out!=null)&&Math.abs(chipsOut(g)-chipsTotal(g))<.001;
+const worth=(g,chips)=>Math.round(chips*g.buyIn/g.chips);
+// Older games stored cash-outs as money: treat them as 1 chip = 1 unit.
+function upgrade(g){if(!g.chips){g.chips=g.buyIn/100;for(const p of g.players)if(p.out!=null)p.out/=100}return g}
+
+// Money result per player of a finished game. Rounding cents are shared so results always add to zero.
+function results(g){
+  const exact=g.players.map(p=>p.out*g.buyIn/g.chips),cents=exact.map(Math.floor);
+  let left=potOf(g)-cents.reduce((a,b)=>a+b,0);
+  exact.map((x,i)=>[x-cents[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(left>0){cents[i]++;left--}});
+  return g.players.map((p,i)=>({name:p.name,n:cents[i]-bought(p),buys:p.buys.length,spent:bought(p)}));
+}
+
+function localRead(){try{return JSON.parse(localStorage.getItem(LS))||[]}catch{return[]}}
+function save(game,removed){
+  if(!col){try{localStorage.setItem(LS,JSON.stringify(games))}catch{error='Could not save on this phone.';render()}return}
+  const copy=JSON.parse(JSON.stringify(game));
+  chain=chain.then(()=>removed?col.doc(copy.id).delete():col.doc(copy.id).set(copy))
+    .then(()=>{if(error){error='';render()}},()=>{error='Last change was not saved. Check your connection.';render()});
+}
+function change(g,fn){fn();confirmKey=null;save(g);render()}
+function twoTap(key,label,sure,fn,cls){
+  return btn(confirmKey===key?sure:label,()=>{if(confirmKey===key){confirmKey=null;fn()}else{confirmKey=key;render()}},cls);
+}
+function go(fn){editing=false;restored='';fn();confirmKey=null;render();scrollTo(0,0)}
+
+function settle(res){
+  const owe=res.filter(x=>x.n<0).map(x=>({...x,n:-x.n})),get=res.filter(x=>x.n>0).map(x=>({...x}));
+  const pays=[];
+  while(owe.length&&get.length){
+    owe.sort((a,b)=>b.n-a.n);get.sort((a,b)=>b.n-a.n);
+    const a=Math.min(owe[0].n,get[0].n);
+    pays.push({from:owe[0].name,to:get[0].name,a});
+    owe[0].n-=a;get[0].n-=a;
+    if(!owe[0].n)owe.shift();if(!get[0].n)get.shift();
+  }
+  return pays;
+}
+
+function field(label,props){const i=el('input',props);return[el('div',{className:'grow'},el('label',{textContent:label,htmlFor:props.id}),i),i]}
+const stat=(l,v)=>el('div',{},el('b',{textContent:v}),el('span',{className:'mute',textContent:l}));
+
+function home(){
+  app.append(el('h1',{textContent:'All-In'}));
+  const last=games[0];
+  const [w3,buy]=field('Buy-in ($)',{id:'gbuy',inputMode:'decimal',value:last?String(last.buyIn/100):'20'});
+  const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:last?String(last.chips):'200'});
+  const hint=el('p',{className:'mute'}),msg=el('p',{className:'down'});msg.style.margin=0;
+  const preview=()=>{const b=parse(buy.value),c=parse(chips.value);
+    hint.textContent=b&&c?`1 chip = $${Number((b/c).toFixed(4))}`:''};
+  buy.oninput=chips.oninput=preview;preview();
+  const form=el('form',{className:'card'},el('div',{className:'row'},w3,w4),hint,msg,el('button',{className:'main wide',textContent:'Start new game'}));
+  form.onsubmit=e=>{e.preventDefault();const b=parse(buy.value),c=parse(chips.value);
+    if(!b||!c){msg.textContent='Enter the buy-in and chips, both above 0.';return}
+    const g={id:'g'+Date.now().toString(36),date:Date.now(),buyIn:b,chips:c/100,players:[]};
+    go(()=>{games.unshift(g);openId=g.id;step='buy';save(g)})};
+  app.append(form);
+  if(games.length)app.append(el('h2',{textContent:'Your games'}));
+  for(const g of games){
+    app.append(el('button',{type:'button',className:'card row game',onclick:()=>go(()=>{openId=g.id;step=finished(g)?'res':'buy'})},
+      el('span',{className:'grow'},el('b',{textContent:title(g)}),el('span',{className:'mute',textContent:`${g.players.length} players · ${money(potOf(g))} · ${finished(g)?'Finished':'In progress'}`})),
+      el('span',{className:'mute',textContent:'›',ariaHidden:'true'})));
+  }
+}
+
+function buyStep(g){
+  const [w,name]=field('Add player',{id:'pname',placeholder:'Name',maxLength:24,autocomplete:'off'});
+  const msg=el('p',{className:'down'});
+  const add=el('button',{className:'main',textContent:'Add'});add.style.alignSelf='end';
+  const has=n=>g.players.some(p=>p.name.toLowerCase()===n.toLowerCase());
+  const join=n=>change(g,()=>g.players.push({name:n,buys:[g.buyIn],out:null}));
+  const form=el('form',{},el('div',{className:'row'},w,add),msg);
+  form.onsubmit=e=>{e.preventDefault();const n=name.value.trim();
+    if(!n)return;
+    if(has(n)){msg.textContent='That name is already in the game.';return}
+    join(n);document.getElementById('pname').focus()};
+  app.append(form);
+  const seen=new Map();
+  for(const x of games)for(const p of x.players)if(!has(p.name))seen.set(p.name.toLowerCase(),p.name);
+  if(seen.size)app.append(el('div',{className:'mute',textContent:'Tap to add a regular:'}),el('div',{className:'row wrap'},...[...seen.values()].slice(0,12).map(n=>btn('+ '+n,()=>join(n)))));
+
+  g.players.forEach((p,i)=>{
+    const minus=btn('−',()=>change(g,()=>p.buys.pop()));minus.disabled=p.buys.length<2;minus.style.opacity=minus.disabled?.35:1;
+    minus.ariaLabel='Undo rebuy for '+p.name;
+    app.append(el('div',{className:'card row'},
+      el('div',{className:'grow'},el('div',{className:'big',textContent:p.name}),el('div',{className:'mute',textContent:`${money(bought(p))} · ${num(chipsIn(g,p))} chips`})),
+      ...(editing?[twoTap('p'+i,'Remove','Tap to confirm',()=>change(g,()=>g.players.splice(i,1)),'del')]
+        :[minus,btn('+ Rebuy',()=>change(g,()=>p.buys.push(g.buyIn)))])));
+  });
+  if(g.players.length)app.append(btn(editing?'Done editing':'Edit players',()=>{editing=!editing;confirmKey=null;render()}));
+  if(g.players.length>1)app.append(btn('Game over: count chips ›',()=>go(()=>step='out'),'main wide'));
+}
+
+function outStep(g){
+  if(!g.players.length){app.append(el('p',{className:'mute',textContent:'Add players first.'}));return}
+  app.append(el('p',{className:'mute',textContent:`1 pot = ${num(g.chips)} chips. Enter 0 chips for anyone with none.`}));
+  const status=el('div',{className:'card big'}),inputs=[];
+  const done=btn('See results ›',()=>go(()=>step='res'),'main wide');
+  const update=()=>{
+    const waiting=g.players.filter(p=>p.out==null).length,diff=chipsTotal(g)-chipsOut(g);
+    status.textContent=waiting?`${num(Math.abs(diff))} chips ${diff<0?'too many':'left to count'}`:Math.abs(diff)<.001?'✓ Chips match':`${num(Math.abs(diff))} chips ${diff<0?'too many':'missing'}`;
+    status.className='card big '+(finished(g)?'up':diff<-.001||(!waiting&&diff>.001)?'down':'');
+    done.hidden=!finished(g);
+  };
+  const list=el('div',{className:'card'},el('div',{className:'out head'},el('span',{textContent:'Player'}),el('span',{textContent:'Pots'}),el('span',{textContent:'+ Chips'})));
+  app.append(status,list);
+  g.players.forEach((p,i)=>{
+    const info=el('div',{className:'mute'});
+    const pots=p.out==null?0:(p.pots??0),rest=p.out==null?null:Math.round((p.out-pots*g.chips)*100)/100;
+    const box=(id,label,value,hint)=>el('input',{id,className:'chips',inputMode:'numeric',placeholder:'0',ariaLabel:label+' for '+p.name,value,enterKeyHint:hint,autocomplete:'off'});
+    const potIn=box('pot'+i,'Pots',pots?String(pots):'','next');
+    const chipIn=box('out'+i,'Chips',rest==null?'':String(rest),i<g.players.length-1?'next':'done');
+    const show=()=>{const n=p.out==null?null:worth(g,p.out)-bought(p);
+      info.textContent=n==null?`Bought ${num(chipsIn(g,p))}`:`${num(p.out)} chips · ${n?signed(n):'even'}`;
+      info.className=n==null?'mute':tone(n)||'mute'};
+    const read=()=>{const a=potIn.value.trim(),b=chipIn.value.trim();
+      const np=a===''?0:/^\d+$/.test(a)?Number(a):null,c=b===''?0:parse(b);
+      if(np===null||c===null){p.out=null;delete p.pots;info.textContent='Numbers only (whole pots)';info.className='down'}
+      else{if(a===''&&b===''){p.out=null;delete p.pots}else{p.pots=np;p.out=np*g.chips+c/100}show()}
+      update();clearTimeout(timer);timer=setTimeout(()=>save(g),600)};
+    for(const input of [potIn,chipIn]){const at=inputs.push(input)-1;
+      input.oninput=read;input.onchange=()=>{clearTimeout(timer);save(g)};
+      input.onkeydown=e=>{if(e.key==='Enter')inputs[at+1]?inputs[at+1].focus():input.blur()}}
+    show();
+    list.append(el('div',{className:'out'},el('div',{},el('div',{className:'big',textContent:p.name}),info),potIn,chipIn));
+  });
+  app.append(done);update();
+}
+
+function resStep(g){
+  if(!finished(g)){
+    app.append(el('div',{className:'card mute',textContent:g.players.length<2?'Add at least two players.':'Results appear when everyone’s chips are entered and the total matches.'}),
+      btn('Count chips ›',()=>go(()=>step='out'),'main wide'));return}
+  const res=results(g).sort((a,b)=>b.n-a.n),pays=settle(res);
+  app.append(el('h2',{textContent:'Who pays whom'}));
+  const box=el('div',{className:'card'});
+  if(!pays.length)box.append(el('div',{textContent:'Everyone broke even.'}));
+  for(const x of pays)box.append(el('div',{className:'row'},el('div',{className:'grow',textContent:`${x.from} → ${x.to}`}),el('div',{className:'big',textContent:money(x.a,g)})));
+  if(pays.length){
+    const text=`All-In · ${title(g)}\n`+pays.map(x=>`${x.from} pays ${x.to} ${money(x.a,g)}`).join('\n');
+    const copy=btn('Copy results',()=>navigator.clipboard.writeText(text).then(()=>copy.textContent='Copied',()=>copy.textContent='Could not copy'),'wide');
+    box.append(copy);
+  }
+  app.append(box,el('h2',{textContent:'Win / loss'}),
+    el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n,g)})))));
+}
+
+function game(g){
+  app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
+      twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('h1',{textContent:title(g)}),
+    el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
+    step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
+    el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
+  ({buy:buyStep,out:outStep,res:resStep})[step](g);
+}
+
+function valid(g){return g&&/^g[a-z0-9]+$/.test(g.id)&&g.date>0&&g.buyIn>0&&Array.isArray(g.players)&&g.players.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.buys)&&p.buys.every(Number.isFinite)&&(p.out==null||Number.isFinite(p.out)))}
+function backup(){
+  const box=el('div',{className:'card'},el('div',{className:'mute',textContent:'Keep your own copy: copy the backup and paste it into Notes. To bring games back, paste it below and tap Restore.'}));
+  const area=el('textarea',{rows:3,placeholder:'Paste a backup here',ariaLabel:'Backup text'});
+  const msg=el('div',{className:'mute',textContent:restored});
+  const copy=btn('Copy backup',()=>navigator.clipboard.writeText(JSON.stringify(games)).then(()=>copy.textContent='Copied ✓',()=>{area.value=JSON.stringify(games);area.select();msg.textContent='Copy the text from the box.'}),'main');
+  const restore=btn('Restore',()=>{
+    let list;try{list=JSON.parse(area.value)}catch{}
+    if(!Array.isArray(list)||!list.length||!list.every(valid)){msg.textContent='That is not a complete backup.';return}
+    // Only adds games that are missing, so an old backup never overwrites newer ones.
+    const add=list.map(upgrade).filter(g=>!games.some(x=>x.id===g.id));
+    games=[...games,...add].sort((a,b)=>b.date-a.date);add.forEach(g=>save(g));
+    restored=`Restored ${add.length} game${add.length===1?'':'s'}.`;render();
+  });
+  box.append(el('div',{className:'row'},copy,restore),area,msg);
+  app.append(el('h2',{textContent:'Backup'}),box);
+}
+
+function statsPage(){
+  app.append(el('h1',{textContent:'Statistics'}));
+  const done=games.filter(finished);
+  if(!done.length){app.append(el('p',{className:'mute',textContent:'Finish a game to see statistics here.'}));backup();return}
+  const players=new Map();
+  for(const g of done)for(const r of results(g)){
+    const k=r.name.toLowerCase(),s=players.get(k)??{name:r.name,games:0,wins:0,net:0,best:0,worst:0,buys:0,spent:0};
+    s.games++;s.wins+=r.n>0;s.net+=r.n;s.best=Math.max(s.best,r.n);s.worst=Math.min(s.worst,r.n);s.buys+=r.buys;s.spent+=r.spent;players.set(k,s);
+  }
+  app.append(el('div',{className:'card stats'},stat('Games',done.length),stat('Total played',money(done.reduce((a,g)=>a+potOf(g),0))),stat('Biggest game',money(Math.max(...done.map(potOf))))));
+  app.append(el('h2',{textContent:'Leaderboard'}));
+  [...players.values()].sort((a,b)=>b.net-a.net).forEach((s,i)=>app.append(el('div',{className:'card'},
+    el('div',{className:'row'},el('div',{className:'grow big',textContent:`${i+1}. ${s.name}`}),el('div',{className:'big '+tone(s.net),textContent:signed(s.net)})),
+    el('div',{className:'mute',textContent:`${s.games} game${s.games>1?'s':''} · won ${s.wins} · ${s.buys} buy-in${s.buys>1?'s':''} (${money(s.spent)})`}),
+    el('div',{className:'mute',textContent:`Best ${signed(s.best)} · Worst ${signed(s.worst)}`}))));
+  backup();
+}
+
+function render(){
+  app.textContent='';
+  if(error)app.append(el('p',{id:'err',textContent:error}));
+  const g=games.find(x=>x.id===openId);
+  tab==='stats'?statsPage():g?game(g):home();
+  if(note)app.append(el('p',{className:'mute',textContent:note}));
+  app.append(el('nav',{},...[['games','♠ Games'],['stats','★ Stats']].map(([k,l])=>btn(l,()=>go(()=>{if(tab===k&&k==='games')openId=null;tab=k}),tab===k?'on':''))));
+}
+
+async function start(){
+  const hot=window.claude?.hot;
+  openId=hot?.data?.openId??null;tab=hot?.data?.tab??'games';step=hot?.data?.step??'buy';
+  hot?.snapshot?.(()=>({openId,tab,step}));
+  try{
+    const use=window.claude?.use;
+    const db=use?await window.claude.use('db'):null,user=use?await window.claude.use('user'):null;
+    const id=db&&user&&await user.can('data.write')!==false?await user.id():null;
+    if(id){
+      col=db.collection('data/users/'+id);
+      const snap=await col.get();
+      games=snap.docs.map(d=>JSON.parse(JSON.stringify(d.data()))).sort((a,b)=>b.date-a.date).map(upgrade);
+    }else{games=localRead().map(upgrade);note='Games are saved on this device only.'}
+  }catch{
+    app.textContent='';
+    app.append(el('p',{textContent:'Could not load your games.'}),btn('Try again',start,'main'));
+    return;
+  }
+  render();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start();
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');navigator.storage?.persist?.();</script>
+</body>
+</html>
