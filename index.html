@@ -48,7 +48,7 @@ svg.trend{display:block;width:100%;height:auto;margin-top:8px}summary{color:var(
 <main id="app"><p class="mute">Loading…</p></main>
 <script>
 const app=document.getElementById('app'),LS='pokerNight.v1';
-let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',period='',step='buy',timer=null;
+let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',period='',settings=false,step='buy',timer=null;
 
 function el(tag,props={},...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(text,fn,cls='')=>el('button',{type:'button',textContent:text,className:cls,onclick:fn});
@@ -89,7 +89,7 @@ function change(g,fn){fn();confirmKey=null;save(g);render()}
 function twoTap(key,label,sure,fn,cls){
   return btn(confirmKey===key?sure:label,()=>{if(confirmKey===key){confirmKey=null;fn()}else{confirmKey=key;render()}},cls);
 }
-function go(fn){editing=false;restored='';fn();confirmKey=null;render();scrollTo(0,0)}
+function go(fn){settings=false;editing=false;restored='';fn();confirmKey=null;render();scrollTo(0,0)}
 
 function settle(res){
   const owe=res.filter(x=>x.n<0).map(x=>({...x,n:-x.n})),get=res.filter(x=>x.n>0).map(x=>({...x}));
@@ -146,17 +146,7 @@ function buyStep(g){
   for(const x of games)for(const p of x.players)if(!has(p.name))seen.set(p.name.toLowerCase(),p.name);
   if(seen.size)app.append(el('div',{className:'mute',textContent:'Tap to add a regular:'}),el('div',{className:'row wrap'},...[...seen.values()].slice(0,12).map(n=>btn('+ '+n,()=>join(n)))));
 
-  if(g.players.length){
-    const card=el('div',{className:'card'},el('div',{className:'row'},el('div',{className:'grow'},el('div',{className:'big',textContent:'Banker mode'}),el('div',{className:'mute',textContent:'Track who paid cash and who is on credit'})),
-      btn(g.bankMode?'On':'Off',()=>change(g,()=>{g.bankMode=!g.bankMode;g.banker||=g.players[0].name}),g.bankMode?'on':'')));
-    if(g.bankMode){
-      const pick=select('banker',g.players.map(p=>p.name),bankerOf(g));pick.onchange=()=>change(g,()=>g.banker=pick.value);
-      const cash=g.players.reduce((a,p)=>a+paidCash(p),0);
-      card.append(el('div',{className:'row'},el('div',{className:'grow'},el('label',{textContent:'Banker',htmlFor:'banker'}),pick)),
-        el('div',{className:'mute',textContent:`Banker should be holding ${money(cash)}. Tap a buy-in below to switch cash or credit.`}));
-    }
-    app.append(card);
-  }
+  if(g.bankMode&&g.players.length)app.append(el('p',{className:'mute',textContent:`Banker ${bankerOf(g)} should be holding ${money(g.players.reduce((a,p)=>a+paidCash(p),0))}. Tap a buy-in to switch cash or credit.`}));
   g.players.forEach((p,i)=>{
     const minus=btn('−',()=>change(g,()=>{p.buys.pop();if(p.credit)p.credit.length=Math.min(p.credit.length,p.buys.length)}));minus.disabled=p.buys.length<2;minus.style.opacity=minus.disabled?.35:1;
     minus.ariaLabel='Undo rebuy for '+p.name;
@@ -290,13 +280,25 @@ function resStep(g){
     el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n)})))));
 }
 
+function settingsPanel(g){
+  const toggle=btn(g.bankMode?'On':'Off',()=>change(g,()=>{g.bankMode=!g.bankMode;g.banker||=g.players[0]?.name??''}),g.bankMode?'on':'');
+  toggle.ariaLabel='Banker mode '+(g.bankMode?'on':'off');
+  const card=el('div',{className:'card'},el('div',{className:'row'},el('div',{className:'grow'},el('div',{className:'big',textContent:'Banker mode'}),el('div',{className:'mute',textContent:'Track who paid cash and who is on credit'})),toggle));
+  if(g.bankMode&&g.players.length){
+    const pick=select('banker',g.players.map(p=>p.name),bankerOf(g));pick.onchange=()=>change(g,()=>g.banker=pick.value);
+    card.append(el('div',{className:'row'},el('div',{className:'grow'},el('label',{textContent:'Banker',htmlFor:'banker'}),pick)));
+  }
+  return card}
+
 function game(g){
   app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
-      twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('h1',{textContent:title(g)}),
+      twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
+      Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},settings?'on':''),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
     el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['food','Food'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
   ({buy:buyStep,out:outStep,food:foodStep,res:resStep})[step](g);
+  if(settings)app.querySelector('.seg').before(settingsPanel(g));
 }
 
 function valid(g){return g&&/^g[a-z0-9]+$/.test(g.id)&&g.date>0&&g.buyIn>0&&Array.isArray(g.players)&&g.players.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.buys)&&p.buys.every(Number.isFinite)&&(p.out==null||Number.isFinite(p.out))&&(p.credit==null||Array.isArray(p.credit)))&&(g.food==null||Array.isArray(g.food)&&g.food.every(f=>f&&f.amt>0&&Array.isArray(f.who)&&f.who.length&&[f.by,...f.who].every(n=>g.players.some(p=>p.name===n))))}
