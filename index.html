@@ -31,12 +31,11 @@ input.chips{font-size:18px;font-weight:600;text-align:right}
 label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats b{display:block;font-size:17px;overflow-wrap:anywhere}
 .seg{display:flex;gap:4px;margin:10px 0;padding:3px;background:var(--card);border-radius:12px}.seg button{flex:1;padding:0 4px;min-height:34px;border-color:transparent}
-button.del{border-color:transparent;color:var(--down)}textarea{font:inherit;font-size:16px;width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button.del{border-color:transparent;color:var(--down)}
 .out{display:grid;grid-template-columns:minmax(0,1fr) 56px 80px;gap:8px;align-items:center;padding:8px 0}.out+.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
 button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
 button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-.pc{display:inline-block;min-width:32px;text-align:center;background:#f4f4f5;color:#18181b;border-radius:6px;padding:3px 4px;font-weight:700;font-size:14px}.pc.red{color:#dc2626}.cards{display:flex;gap:4px;margin-top:6px}
 .card>.row+.mute,.card>.row+.down{margin-top:8px}
 #err{color:var(--down)}
 </style>
@@ -45,7 +44,7 @@ select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;bor
 <main id="app"><p class="mute">Loading…</p></main>
 <script>
 const app=document.getElementById('app'),LS='pokerNight.v1';
-let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),tab='games',editing=false,restored='',settings=false,step='buy',timer=null;
+let games=[],openId=null,col=null,note='',error='',confirmKey=null,chain=Promise.resolve(),editing=false,settings=false,step='buy',timer=null;
 
 function el(tag,props={},...kids){const e=document.createElement(tag);Object.assign(e,props);e.append(...kids.filter(k=>k!=null));return e}
 const btn=(text,fn,cls='')=>el('button',{type:'button',textContent:text,className:cls,onclick:fn});
@@ -86,7 +85,7 @@ function change(g,fn){fn();confirmKey=null;save(g);render()}
 function twoTap(key,label,sure,fn,cls){
   return btn(confirmKey===key?sure:label,()=>{if(confirmKey===key){confirmKey=null;fn()}else{confirmKey=key;render()}},cls);
 }
-function go(fn){settings=false;editing=false;restored='';fn();confirmKey=null;render();scrollTo(0,0)}
+function go(fn){settings=false;editing=false;fn();confirmKey=null;render();scrollTo(0,0)}
 
 function settle(res){
   const owe=res.filter(x=>x.n<0).map(x=>({...x,n:-x.n})),get=res.filter(x=>x.n>0).map(x=>({...x}));
@@ -104,10 +103,8 @@ function settle(res){
 function field(label,props){const i=el('input',props);return[el('div',{className:'grow'},el('label',{textContent:label,htmlFor:props.id}),i),i]}
 const stat=(l,v)=>el('div',{},el('b',{textContent:v}),el('span',{className:'mute',textContent:l}));
 
-const handsBtn=text=>Object.assign(btn(text,()=>go(()=>tab='hands')),{ariaLabel:'Hand rankings'});
-
 function home(){
-  app.append(el('div',{className:'row'},el('h1',{className:'grow',textContent:'All-In'}),handsBtn('♥\uFE0E Hands')));
+  app.append(el('h1',{textContent:'All-In'}));
   const last=games[0];
   const [w3,buy]=field('Buy-in ($)',{id:'gbuy',inputMode:'decimal',value:last?String(last.buyIn/100):'20'});
   const [w4,chips]=field('Chips per buy-in',{id:'gchips',inputMode:'numeric',value:'80'});
@@ -127,7 +124,6 @@ function home(){
       el('span',{className:'grow'},el('b',{textContent:title(g)}),el('span',{className:'mute',textContent:`${g.players.length} players · ${money(potOf(g))} · ${finished(g)?'Finished':'In progress'}`})),
       el('span',{className:'mute',textContent:'›',ariaHidden:'true'})));
   }
-  backup();
 }
 
 function buyStep(g){
@@ -293,7 +289,6 @@ function settingsPanel(g){
 function game(g){
   app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
-      handsBtn('Hands'),
       Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},settings?'on':''),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
@@ -302,45 +297,18 @@ function game(g){
   if(settings)app.querySelector('.seg').before(settingsPanel(g));
 }
 
-function valid(g){return g&&/^g[a-z0-9]+$/.test(g.id)&&g.date>0&&g.buyIn>0&&Array.isArray(g.players)&&g.players.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.buys)&&p.buys.every(Number.isFinite)&&(p.out==null||Number.isFinite(p.out))&&(p.credit==null||Array.isArray(p.credit)))&&(g.food==null||Array.isArray(g.food)&&g.food.every(f=>f&&f.amt>0&&Array.isArray(f.who)&&f.who.length&&[f.by,...f.who].every(n=>g.players.some(p=>p.name===n))))}
-function backup(){
-  const box=el('div',{className:'card'},el('div',{className:'mute',textContent:'Keep your own copy: copy the backup and paste it into Notes. To bring games back, paste it below and tap Restore.'}));
-  const area=el('textarea',{rows:3,placeholder:'Paste a backup here',ariaLabel:'Backup text'});
-  const msg=el('div',{className:'mute',textContent:restored});
-  const copy=btn('Copy backup',()=>navigator.clipboard.writeText(JSON.stringify(games)).then(()=>copy.textContent='Copied ✓',()=>{area.value=JSON.stringify(games);area.select();msg.textContent='Copy the text from the box.'}),'main');
-  const restore=btn('Restore',()=>{
-    let list;try{list=JSON.parse(area.value)}catch{}
-    if(!Array.isArray(list)||!list.length||!list.every(valid)){msg.textContent='That is not a complete backup.';return}
-    // Only adds games that are missing, so an old backup never overwrites newer ones.
-    const add=list.map(upgrade).filter(g=>!games.some(x=>x.id===g.id));
-    games=[...games,...add].sort((a,b)=>b.date-a.date);add.forEach(g=>save(g));
-    restored=`Restored ${add.length} game${add.length===1?'':'s'}.`;render();
-  });
-  box.append(el('div',{className:'row'},copy,restore),area,msg);
-  app.append(el('h2',{textContent:'Backup'}),box);
-}
-
-function handsPage(){
-  app.append(btn('‹ Back',()=>go(()=>tab='games')),el('h1',{textContent:'Hand rankings'}),el('p',{className:'mute',textContent:'Strongest first.'}));
-  [['Royal flush','A to 10, same suit','A♠ K♠ Q♠ J♠ 10♠'],['Straight flush','Five in a row, same suit','9♥ 8♥ 7♥ 6♥ 5♥'],['Four of a kind','Four of one rank','Q♠ Q♥ Q♦ Q♣ 4♠'],
-   ['Full house','Three of a kind plus a pair','K♠ K♥ K♦ 7♣ 7♠'],['Flush','Five of the same suit','A♦ J♦ 8♦ 6♦ 2♦'],['Straight','Five in a row, any suit','10♣ 9♦ 8♠ 7♥ 6♣'],
-   ['Three of a kind','Three of one rank','8♠ 8♥ 8♦ K♣ 3♠'],['Two pair','Two different pairs','J♠ J♦ 4♥ 4♣ A♠'],['One pair','Two of one rank','10♠ 10♥ K♦ 7♣ 2♠'],['High card','None of the above','A♠ J♥ 8♦ 5♣ 2♠']]
-  .forEach(([name,desc,cards],i)=>app.append(el('div',{className:'card'},el('div',{className:'big',textContent:`${i+1}. ${name}`}),el('div',{className:'mute',textContent:desc}),
-    el('div',{className:'cards'},...cards.split(' ').map(c=>el('span',{className:'pc'+(/[♥♦]/.test(c)?' red':''),textContent:c+'\uFE0E'}))))));
-}
-
 function render(){
   app.textContent='';
   if(error)app.append(el('p',{id:'err',textContent:error}));
   const g=games.find(x=>x.id===openId);
-  tab==='hands'?handsPage():g?game(g):home();
+  g?game(g):home();
   if(note)app.append(el('p',{className:'mute',textContent:note}));
 }
 
 async function start(){
   const hot=window.claude?.hot;
-  openId=hot?.data?.openId??null;tab=hot?.data?.tab==='hands'?'hands':'games';step=hot?.data?.step??'buy';
-  hot?.snapshot?.(()=>({openId,tab,step}));
+  openId=hot?.data?.openId??null;step=hot?.data?.step??'buy';
+  hot?.snapshot?.(()=>({openId,step}));
   try{
     const use=window.claude?.use;
     const db=use?await window.claude.use('db'):null,user=use?await window.claude.use('user'):null;
