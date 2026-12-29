@@ -36,8 +36,8 @@ button.del{border-color:transparent;color:var(--down)}
 button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
 button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-.card>.row+.mute,.card>.row+.down{margin-top:8px}
-button.gear{min-width:48px;min-height:48px;padding:0;font-size:28px;line-height:1}
+.card>.row+.mute,.card>select+.mute,.card>.row+.down{margin-top:8px}
+button.banker{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px}button.banker.set{border-color:var(--accent);color:var(--accent)}
 .hero{position:relative;overflow:hidden;display:flex;align-items:center;gap:14px;padding:18px 16px;margin-bottom:8px;border-radius:18px;border:1px solid var(--line);background:radial-gradient(120% 140% at 100% 0,#38bdf83d,transparent 60%),var(--card)}
 .hero h1{margin:0;font-size:30px;font-weight:800}.hero svg{flex:none}.hero .fan{position:absolute;right:6px;top:6px}
 .chip{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:repeating-conic-gradient(#f4f4f5 0 18deg,var(--c) 18deg 60deg)}
@@ -300,25 +300,28 @@ function resStep(g){
     el('div',{className:'card'},...res.map(x=>el('div',{className:'row'},chip(g,x.name),el('div',{className:'grow',textContent:x.name}),el('div',{className:'big '+tone(x.n),textContent:signed(x.n)})))));
 }
 
-function settingsPanel(g){
-  const toggle=btn(g.bankMode?'On':'Off',()=>change(g,()=>{g.bankMode=!g.bankMode;g.banker||=g.players[0]?.name??''}),g.bankMode?'on':'');
-  toggle.ariaLabel='Banker mode '+(g.bankMode?'on':'off');
-  const card=el('div',{className:'card'},el('div',{className:'row'},el('div',{className:'grow'},el('div',{className:'big',textContent:'Banker mode'}),el('div',{className:'mute',textContent:'Track who paid cash and who is on credit'})),toggle));
-  if(g.bankMode&&g.players.length){
-    const pick=select('banker',g.players.map(p=>p.name),bankerOf(g));pick.onchange=()=>change(g,()=>g.banker=pick.value);
-    card.append(el('div',{className:'row'},el('div',{className:'grow'},el('label',{textContent:'Banker',htmlFor:'banker'}),pick)));
-  }
-  return card}
+const bankerArt=`<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1.6 4h-2.8Z"/><path d="M10.6 7C6.5 9 4.5 12.500 4.500 16c0 3.5 2.500 5 7.500 5s7.500-1.500 7.500-5c0-3.500-2-7-6.100-9"/><path d="M14 11.800c-.5-.6-1.200-.8-2-.8-1.100 0-2 .6-2 1.500 0 2 4 1 4 3 0 .9-.9 1.500-2 1.500-.9 0-1.600-.3-2.100-.9M12 10v1m0 6v1"/></svg>`;
+function bankerPanel(g){
+  if(!g.players.length)return el('div',{className:'card mute',textContent:'Add players first, then pick the banker.'});
+  const pick=el('select',{id:'banker'},el('option',{value:'',textContent:'No banker'}),...g.players.map((p,i)=>el('option',{value:String(i),textContent:p.name})));
+  pick.value=g.bankMode?String(g.players.findIndex(p=>p.name===bankerOf(g))):'';
+  pick.onchange=()=>change(g,()=>{const p=g.players[pick.value];g.bankMode=pick.value!=='';if(p&&g.bankMode)g.banker=p.name;settings=false});
+  return el('div',{className:'card'},el('label',{textContent:'Select banker',htmlFor:'banker'}),pick,
+    el('div',{className:'mute',textContent:'The banker collects cash, and everyone settles with them.'}))}
+
+function bankerButton(g){
+  const b=btn('',()=>{settings=!settings;confirmKey=null;render()},'banker'+(settings?' on':g.bankMode?' set':''));
+  b.append(art(bankerArt),'Banker');b.ariaExpanded=String(settings);return b}
 
 function game(g){
   app.append(el('div',{className:'row'},btn('‹ Games',()=>go(()=>openId=null)),el('div',{className:'grow'}),
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
-      Object.assign(btn('⚙\uFE0E',()=>{settings=!settings;confirmKey=null;render()},'gear'+(settings?' on':'')),{ariaLabel:'Game settings',ariaExpanded:String(settings)})),
+      bankerButton(g)),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
     step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
     el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['food','Food'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
   ({buy:buyStep,out:outStep,food:foodStep,res:resStep})[step](g);
-  if(settings)app.querySelector('.seg').before(settingsPanel(g));
+  if(settings)app.querySelector('.seg').before(bankerPanel(g));
 }
 
 function render(){
