@@ -32,7 +32,7 @@ label{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats b{display:block;font-size:17px;overflow-wrap:anywhere}
 .seg{display:flex;gap:4px;margin:10px 0;padding:3px;background:var(--card);border-radius:12px}.seg button{flex:1;padding:0 4px;min-height:34px;border-color:transparent}
 button.del{border-color:transparent;color:var(--down)}
-.out{display:grid;grid-template-columns:minmax(0,1fr) 56px 80px;gap:8px;align-items:center;padding:8px 0}.out+.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
+.out{display:grid;grid-template-columns:minmax(0,1fr) 48px 66px 40px;gap:8px;align-items:center;padding:8px 0}.card>div+div>.out{border-top:1px solid var(--line)}.out input.chips{font-size:16px;padding:0 8px}.out .big{white-space:normal;overflow-wrap:anywhere}.out .mute{font-size:12px}.head{padding:4px 0;font-size:12px;color:var(--mute);text-align:right}.head span:first-child{text-align:left}
 button.game{width:100%;background:var(--card);text-align:left;font-weight:400}.game b,.game .grow span{display:block;font-size:15px}.game .grow span{font-size:13px}.game:active{border-color:var(--accent)}
 button.pill{min-height:32px;font-size:13px;border-radius:16px;padding:0 12px}button.pill.on{background:var(--accent)}button.pill.credit{border-color:var(--accent);color:var(--accent)}
 select{font:inherit;font-size:16px;min-height:40px;width:100%;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
@@ -45,6 +45,10 @@ button.banker{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 
 .winner{text-align:center;padding:18px;border-color:#fbbf2466;background:radial-gradient(90% 120% at 50% 0,#fbbf2433,transparent 70%),var(--card)}
 .winner svg{display:block;margin:0 auto 6px}.winner b{display:block;font-size:22px}
 .empty{text-align:center;padding:28px 16px;color:var(--mute)}.empty svg{display:block;margin:0 auto 8px}
+.out button{padding:0;min-width:40px}.dot{display:inline-block;width:18px;height:18px;border-radius:50%;border:3px dashed #f4f4f5;vertical-align:-4px}
+.multi{display:block;margin:auto;width:22px;height:22px;border-radius:50%;background:conic-gradient(#f4f4f5 0 72deg,#dc2626 0 144deg,#16a34a 0 216deg,#2563eb 0 288deg,#52525b 0)}
+.colors{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center}.colors input{padding:0 4px;text-align:center}.counter{padding:4px 0 12px}.counter[hidden]{display:none}
+summary{font-size:14px;font-weight:600;padding:2px 0}details label{margin-top:12px}
 #err{color:var(--down)}
 </style>
 </head>
@@ -180,6 +184,19 @@ function buyStep(g){
   if(g.players.length>1)app.append(btn('Game over: count chips ›',()=>go(()=>step='out'),'main wide'));
 }
 
+// Chip colours and values belong to one game; a new game starts from the last one used.
+const STANDARD=[['White','#f4f4f5',1,5],['Red','#dc2626',2,5],['Green','#16a34a',5,5],['Blue','#2563eb',10,2],['Black','#3f3f46',20,1]];
+function colorsOf(g){const used=g.colors??games.find(x=>x!==g&&x.colors)?.colors;
+  return STANDARD.map(([name,hex,value,stack],i)=>({name,hex,value:used?.[i]?.value??value,stack:used?.[i]?.stack??stack}))}
+const valueOf=(colors,count)=>Math.round(colors.reduce((a,c,i)=>a+c.value*(count[i]??0),0)*100)/100;
+const dot=c=>{const d=el('span',{className:'dot',ariaHidden:'true'});d.style.background=c.hex;return d};
+// One small number box per colour, with its chip above it.
+function colorBoxes(colors,values,label,onInput){
+  return el('div',{className:'colors'},...colors.map((c,i)=>{const input=el('input',{inputMode:'numeric',placeholder:'0',autocomplete:'off',ariaLabel:`${c.name} ${label}`,value:values[i]?String(values[i]):''});
+    input.oninput=()=>{const v=input.value.trim()===''?0:parse(input.value);if(v!==null)onInput(i,v/100)};
+    input.onchange=()=>{clearTimeout(timer);save(games.find(x=>x.id===openId))};
+    return el('div',{},dot(c),el('div',{className:'mute',textContent:c.name}),input)}))}
+
 function outStep(g){
   if(!g.players.length){app.append(el('p',{className:'mute',textContent:'Add players first.'}));return}
   app.append(el('p',{className:'mute',textContent:`1 pot = ${num(g.chips)} chips. Leave blank for anyone with no chips.`}));
@@ -192,8 +209,17 @@ function outStep(g){
     shows.forEach(f=>f());
     done.hidden=!finished(g);
   };
-  const list=el('div',{className:'card'},el('div',{className:'out head'},el('span',{textContent:'Player'}),el('span',{textContent:'Pots'}),el('span',{textContent:'+ Chips'})));
-  app.append(status,list);
+  const list=el('div',{className:'card'},el('div',{className:'out head'},el('span',{textContent:'Player'}),el('span',{textContent:'Pots'}),el('span',{textContent:'+ Chips'}),el('span',{textContent:'Count'})));
+  const colors=colorsOf(g),recounts=[];
+  const total=el('div',{className:'mute'});
+  const stackText=()=>{const t=valueOf(colors,colors.map(c=>c.stack));
+    total.textContent=`Starting stack is worth ${num(t)}${Math.abs(t-g.chips)<.001?' ✓':`, but a buy-in is ${num(g.chips)} chips`}`};
+  const edit=(key,i,v)=>{colors[i][key]=v;g.colors=colors;stackText();recounts.forEach(f=>f());clearTimeout(timer);timer=setTimeout(()=>save(g),600)};
+  const setup=el('details',{className:'card'},el('summary',{textContent:'Chip colours and values'}),
+    el('label',{textContent:'Value of one chip'}),colorBoxes(colors,colors.map(c=>c.value),'value',(i,v)=>edit('value',i,v)),
+    el('label',{textContent:'Chips in a starting stack'}),colorBoxes(colors,colors.map(c=>c.stack),'per stack',(i,v)=>edit('stack',i,v)),total);
+  stackText();
+  app.append(setup,status,list);
   g.players.forEach((p,i)=>{
     const info=el('div',{className:'mute'});
     const pots=p.out==null?0:(p.pots??0),rest=p.out==null?null:Math.round((p.out-pots*g.chips)*100)/100;
@@ -205,14 +231,26 @@ function outStep(g){
       info.className=n==null?'mute':tone(n)||'mute'};
     const read=()=>{const a=potIn.value.trim(),b=chipIn.value.trim();
       const np=a===''?0:/^\d+$/.test(a)?Number(a):null,c=b===''?0:parse(b);
-      if(np===null||c===null){p.out=null;delete p.pots;info.dataset.bad='1';info.textContent='Numbers only (whole pots)';info.className='down'}
-      else{delete info.dataset.bad;if(a===''&&b===''){p.out=null;delete p.pots}else{p.pots=np;p.out=np*g.chips+c/100}}
+      if(np===null||c===null){p.out=null;delete p.pots;delete p.count;info.dataset.bad='1';info.textContent='Numbers only (whole pots)';info.className='down'}
+      else{delete info.dataset.bad;delete p.count;if(a===''&&b===''){p.out=null;delete p.pots}else{p.pots=np;p.out=np*g.chips+c/100}}
       update();clearTimeout(timer);timer=setTimeout(()=>save(g),600)};
     for(const input of [potIn,chipIn]){const at=inputs.push(input)-1;
       input.oninput=read;input.onchange=()=>{clearTimeout(timer);save(g)};
       input.onkeydown=e=>{if(e.key==='Enter')inputs[at+1]?inputs[at+1].focus():input.blur()}}
     shows.push(show);
-    list.append(el('div',{className:'out'},el('div',{},el('div',{className:'big',textContent:p.name}),info),potIn,chipIn));
+    // Counting by colour fills in the chips box.
+    const count=[...(p.count??[])];
+    const sum=el('div',{className:'mute'});
+    const fill=()=>{const any=count.some(n=>n>0),v=valueOf(colors,count);
+      potIn.value='';chipIn.value=any?String(v):'';read();if(any)p.count=count.map(n=>n??0);
+      sum.textContent=any?`${p.name}: ${num(v)} chips`:`Enter how many of each colour ${p.name} has`};
+    const panel=el('div',{className:'counter',hidden:true},colorBoxes(colors,count,'count for '+p.name,(k,n)=>{count[k]=Math.floor(n);g.colors=colors;fill()}),sum);
+    sum.textContent=count.some(n=>n>0)?`${p.name}: ${num(valueOf(colors,count))} chips`:`Enter how many of each colour ${p.name} has`;
+    recounts.push(()=>{if(p.count){count.splice(0,count.length,...p.count);fill()}});
+    const open=btn('',()=>{panel.hidden=!panel.hidden;open.ariaExpanded=String(!panel.hidden)});
+    open.append(el('span',{className:'multi'}));open.ariaLabel='Count chips by colour for '+p.name;open.ariaExpanded='false';
+    for(const input of [potIn,chipIn])input.addEventListener('input',()=>{count.length=0;panel.querySelectorAll('input').forEach(x=>x.value='');sum.textContent=`Enter how many of each colour ${p.name} has`});
+    list.append(el('div',{},el('div',{className:'out'},el('div',{},el('div',{className:'big',textContent:p.name}),info),potIn,chipIn,open),panel));
   });
   app.append(done);update();
 }
@@ -318,7 +356,7 @@ function game(g){
       twoTap('game','Delete game','Tap again to delete',()=>go(()=>{games=games.filter(x=>x!==g);openId=null;save(g,true)}),'del')),el('div',{className:'row'},el('h1',{className:'grow',textContent:title(g)}),
       bankerButton(g)),
     el('div',{className:'mute',textContent:`${money(g.buyIn,g)} = ${num(g.chips)} chips`}),
-    step==='out'?null:el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
+    step==='out'?'':el('div',{className:'card stats'},stat('Total',money(potOf(g),g)),stat('Chips',num(chipsTotal(g))),stat('Players',g.players.length)),
     el('div',{className:'seg'},...[['buy','Buy-ins'],['out','Cash-out'],['food','Food'],['res','Results']].map(([k,l])=>btn(l,()=>go(()=>step=k),step===k?'on':''))));
   ({buy:buyStep,out:outStep,food:foodStep,res:resStep})[step](g);
   if(settings)app.querySelector('.seg').before(bankerPanel(g));
